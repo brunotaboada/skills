@@ -1,0 +1,24 @@
+# SpringDoc OpenAPI Configuration
+# Add to application.yml
+
+springdoc:
+  api-docs:
+    path: /api-docs
+    enabled: true
+  swagger-ui:
+    path: /swagger-ui.html
+    tags-sorter: alpha
+    operations-sorter: method
+    display-request-duration: true
+    filter: true
+  default-produces-media-type: application/json
+  default-consumes-media-type: application/json
+  show-actuator: false
+  paths-to-match: /api/**
+  info:
+    title: ${spring.application.name} API
+    version: "1.0.0"
+    description: Enterprise REST API
+    contact:
+      name: API Support
+      email: api-support@example.com

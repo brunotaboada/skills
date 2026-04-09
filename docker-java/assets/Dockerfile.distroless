@@ -1,0 +1,45 @@
+# =============================================================================
+# Distroless Dockerfile for Spring Boot Applications
+# Minimal attack surface: no shell, no package manager, no OS utilities
+# =============================================================================
+
+# --------------- Stage 1: Build ---------------
+FROM eclipse-temurin:21-jdk-jammy AS builder
+
+WORKDIR /build
+COPY pom.xml ./
+COPY .mvn .mvn
+COPY mvnw ./
+RUN chmod +x mvnw && ./mvnw dependency:resolve -B
+
+COPY src ./src
+RUN ./mvnw clean package -DskipTests -B
+
+# --------------- Stage 2: Extract ---------------
+FROM eclipse-temurin:21-jdk-jammy AS extractor
+WORKDIR /extract
+COPY --from=builder /build/target/*.jar app.jar
+RUN java -Djarmode=layertools -jar app.jar extract
+
+# --------------- Stage 3: Distroless Runtime ---------------
+FROM gcr.io/distroless/java21-debian12
+
+LABEL org.opencontainers.image.source="${IMAGE_SOURCE:-https://github.com/org/repo}"
+
+WORKDIR /app
+
+COPY --from=extractor /extract/dependencies/ ./
+COPY --from=extractor /extract/spring-boot-loader/ ./
+COPY --from=extractor /extract/snapshot-dependencies/ ./
+COPY --from=extractor /extract/application/ ./
+
+EXPOSE 8080
+
+# Distroless runs as nonroot (UID 65534) by default
+USER nonroot:nonroot
+
+ENTRYPOINT ["java", \
+  "-XX:+UseG1GC", \
+  "-XX:MaxRAMPercentage=75.0", \
+  "-XX:+UseContainerSupport", \
+  "org.springframework.boot.loader.launch.JarLauncher"]

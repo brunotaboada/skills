@@ -1,0 +1,66 @@
+# =============================================================================
+# Multi-Stage Dockerfile for Spring Boot Applications
+# Optimized for: layer caching, security, minimal image size
+# =============================================================================
+
+# --------------- Stage 1: Build ---------------
+FROM eclipse-temurin:21-jdk-jammy AS builder
+
+WORKDIR /build
+
+# Cache Maven dependencies (layer caching optimization)
+COPY pom.xml ./
+COPY .mvn .mvn
+COPY mvnw ./
+RUN chmod +x mvnw && ./mvnw dependency:resolve dependency:resolve-plugins -B
+
+# Copy source and build
+COPY src ./src
+RUN ./mvnw clean package -DskipTests -B
+
+# --------------- Stage 2: Extract layers ---------------
+FROM eclipse-temurin:21-jdk-jammy AS extractor
+
+WORKDIR /extract
+COPY --from=builder /build/target/*.jar app.jar
+RUN java -Djarmode=layertools -jar app.jar extract
+
+# --------------- Stage 3: Runtime ---------------
+FROM eclipse-temurin:21-jre-jammy
+
+# OCI labels
+LABEL org.opencontainers.image.source="${IMAGE_SOURCE:-https://github.com/org/repo}"
+LABEL org.opencontainers.image.version="${IMAGE_VERSION:-0.1.0}"
+LABEL org.opencontainers.image.description="Spring Boot microservice"
+
+# Security: non-root user
+RUN groupadd --gid 1001 appgroup && \
+    useradd --uid 1001 --gid appgroup --shell /bin/false --create-home appuser
+
+WORKDIR /app
+
+# Copy layered JAR (ordered by change frequency: least -> most)
+COPY --from=extractor /extract/dependencies/ ./
+COPY --from=extractor /extract/spring-boot-loader/ ./
+COPY --from=extractor /extract/snapshot-dependencies/ ./
+COPY --from=extractor /extract/application/ ./
+
+# JVM configuration for containers
+ENV JAVA_OPTS="-XX:+UseG1GC \
+  -XX:MaxRAMPercentage=75.0 \
+  -XX:InitialRAMPercentage=50.0 \
+  -XX:+UseContainerSupport \
+  -Djava.security.egd=file:/dev/./urandom"
+
+# Expose port
+EXPOSE 8080
+
+# Health check
+HEALTHCHECK --interval=30s --timeout=3s --start-period=40s --retries=3 \
+  CMD curl -f http://localhost:8080/actuator/health/liveness || exit 1
+
+# Switch to non-root user
+USER appuser:appgroup
+
+# Run with shell form to allow JAVA_OPTS expansion
+ENTRYPOINT ["sh", "-c", "java $JAVA_OPTS org.springframework.boot.loader.launch.JarLauncher"]

@@ -1,0 +1,38 @@
+# Spring Cloud Config Server Configuration
+spring:
+  application:
+    name: config-server
+  cloud:
+    config:
+      server:
+        git:
+          uri: ${CONFIG_REPO_URI:https://github.com/org/config-repo}
+          default-label: main
+          clone-on-start: true
+          search-paths: '{application}'
+          timeout: 10
+        encrypt:
+          enabled: true
+  security:
+    user:
+      name: ${CONFIG_USER:configadmin}
+      password: ${CONFIG_PASSWORD:changeme}
+
+server:
+  port: ${PORT:8888}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  endpoint:
+    health:
+      show-details: when_authorized
+
+encrypt:
+  key: ${ENCRYPT_KEY:my-secret-encryption-key}
+
+logging:
+  level:
+    org.springframework.cloud.config: INFO
